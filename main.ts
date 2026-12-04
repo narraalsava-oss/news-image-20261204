@@ -45,6 +45,19 @@ function looksLikePng(bytes: Buffer): boolean {
   return true;
 }
 
+// The PNG header (IHDR) starts at byte 16: four bytes of width, then
+// four bytes of height, both big-endian. The contest wants a 1024x1024
+// front page, so refuse anything else instead of shipping the wrong size.
+function pngDimensions(bytes: Buffer): { width: number; height: number } {
+  if (bytes.length < 24 || bytes.toString("ascii", 12, 16) !== "IHDR") {
+    throw new Error("entry.png has no PNG header (IHDR) where one belongs");
+  }
+  return {
+    width: bytes.readUInt32BE(16),
+    height: bytes.readUInt32BE(20),
+  };
+}
+
 async function main(): Promise<void> {
   const sourcePath = join(import.meta.dirname, IMAGE);
   const targetDir = destinationDirectory();
@@ -57,6 +70,12 @@ async function main(): Promise<void> {
   if (!looksLikePng(bytes)) {
     throw new Error(`${sourcePath} does not start with the PNG signature`);
   }
+  const { width, height } = pngDimensions(bytes);
+  if (width !== 1024 || height !== 1024) {
+    throw new Error(
+      `${sourcePath} is ${width}x${height}, not the 1024x1024 front page the contest wants`,
+    );
+  }
 
   await mkdir(targetDir, { recursive: true });
   await writeFile(targetPath, bytes);
@@ -68,7 +87,7 @@ async function main(): Promise<void> {
     throw new Error(`${targetPath} differs from ${sourcePath} after copying`);
   }
   const info = await stat(targetPath);
-  console.log(`wrote ${targetPath} (${info.size} bytes)`);
+  console.log(`wrote ${targetPath} (${width}x${height}, ${info.size} bytes)`);
 }
 
 main().catch((error: unknown) => {
